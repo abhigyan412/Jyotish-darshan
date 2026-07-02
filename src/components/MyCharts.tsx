@@ -53,15 +53,15 @@ function getRashi(chart: SavedChart): string {
 function formatDate(dob: string): string {
   if (!dob) return "";
   const [y, m, d] = dob.split("-");
-  const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-  return `${d} ${months[parseInt(m)-1]} ${y}`;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${d} ${months[parseInt(m) - 1]} ${y}`;
 }
 
 export default function MyCharts({ onLoad }: Props) {
-  const [charts, setCharts]       = useState<SavedChart[]>([]);
-  const [loading, setLoading]     = useState(true);
-  const [isOpen, setIsOpen]       = useState(false);
-  const [loggedIn, setLoggedIn]   = useState(false);
+  const [charts, setCharts] = useState<SavedChart[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [isOpen, setIsOpen] = useState(false);
+  const [loggedIn, setLoggedIn] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -76,7 +76,7 @@ export default function MyCharts({ onLoad }: Props) {
           setLoading(false);
           sessionStorage.removeItem('prefetched_charts');
           return; // skip API call entirely
-        } catch {}
+        } catch { }
       }
 
       const supabase = createSupabaseBrowserClient();
@@ -148,11 +148,20 @@ export default function MyCharts({ onLoad }: Props) {
               {charts.length}
             </span>
           </div>
-          <span style={{
-            transition: "transform 0.25s cubic-bezier(0.16,1,0.3,1)",
-            transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
-            fontSize: 14, opacity: 0.6,
-          }}>{"▾"}</span>
+          <svg
+            width="16" height="16" viewBox="0 0 24 24"
+            style={{
+              transition: "transform 0.25s cubic-bezier(0.16,1,0.3,1)",
+              transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
+              opacity: 0.85,
+              flexShrink: 0,
+            }}
+          >
+            <path
+              d="M12 3 L12 21 M7 3 C7 7 7 9 9 10 C10.5 10.8 12 9.5 12 7.5 C12 9.5 13.5 10.8 15 10 C17 9 17 7 17 3 M8 16 L16 16"
+              stroke="#C9A84C" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round"
+            />
+          </svg>
         </button>
 
         {/* Dropdown */}
@@ -264,7 +273,7 @@ export default function MyCharts({ onLoad }: Props) {
             </div>
 
             {/* Decorative footer with zodiac symbols */}
-         <div style={{
+            <div style={{
               padding: "0.75rem 1.25rem",
               borderTop: "0.5px solid rgba(201,168,76,0.08)",
               display: "flex", alignItems: "center", justifyContent: "center", gap: 12,

@@ -264,6 +264,7 @@ export async function POST(req: NextRequest) {
           systemPrompt = buildCondensedReminder(convData.cached_system_prompt, buildVoicePrompt());
           usedCondensed = true;
           console.log("[diag] Using CONDENSED follow-up prompt — length=", systemPrompt.length, "(vs full cached length=", convData.cached_system_prompt.length, ")");
+          console.log("[diag] CONDENSED PROMPT FULL CONTENT:\n", systemPrompt); // TEMP DEBUG
         }
       } catch (e) {
         console.log("[diag] cache lookup failed, will rebuild full prompt:", (e as Error).message);
@@ -475,7 +476,12 @@ export async function POST(req: NextRequest) {
 
     if (!res.ok) {
       const errBody = await res.text();
-      console.error("[diag] Zima error body:", errBody.slice(0, 300));
+      const headersObj: Record<string, string> = {};
+      res.headers.forEach((value, key) => { headersObj[key] = value; });
+      console.error("[diag] Zima error status:", res.status, res.statusText);
+      console.error("[diag] Zima error headers:", JSON.stringify(headersObj));
+      console.error("[diag] Zima error body (full):", errBody);
+      console.error("[diag] Request that failed — model:", modelToUse, "promptLength:", systemPrompt!.length, "messageCount:", messages.length);
       return new Response(
         JSON.stringify({ error: `Upstream error: ${res.status}` }),
         { status: 502, headers: { "Content-Type": "application/json" } }
@@ -560,6 +566,7 @@ function streamOpenAI(res: Response, persist: PersistArgs, conversationId: strin
 
       let buffer = "";
       let fullText = "";
+      let saved = false; // ← track whether we already saved
 
       try {
         while (true) {
@@ -584,6 +591,7 @@ function streamOpenAI(res: Response, persist: PersistArgs, conversationId: strin
                 persist.supabaseUrl,
                 persist.supabaseKey,
               );
+              saved = true; // ← mark as saved
               controller.close();
               return;
             }
@@ -600,7 +608,7 @@ function streamOpenAI(res: Response, persist: PersistArgs, conversationId: strin
         }
       } finally {
         reader.releaseLock();
-        if (fullText) {
+        if (fullText && !saved) { // ← only save if not already saved
           await saveAssistantReply(
             fullText,
             persist.userId,
@@ -611,7 +619,7 @@ function streamOpenAI(res: Response, persist: PersistArgs, conversationId: strin
             persist.supabaseUrl,
             persist.supabaseKey,
           );
-        } else {
+        } else if (!fullText) {
           console.error("[stream] EMPTY — Zima returned no content");
         }
         controller.close();
