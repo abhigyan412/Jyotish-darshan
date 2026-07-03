@@ -209,7 +209,7 @@ export default function LandingPage() {
           <div className="lp-features">
             {[
               ["☽", "Accurate Kundli Generation", "Lahiri Ayanamsa sidereal calculations. All 9 Grahas, 12 Bhavas, Lagna, Nakshatra, and Vimshottari Dasha — computed to precise degree."],
-              ["✦", "AI Interpretation", "Claude AI reads your chart like a 40-year veteran Jyotishi — explaining personality, career, relationships, health, and spiritual path in flowing prose."],
+              ["✦", "AI Interpretation", "AI reads your chart like a 40-year veteran Jyotishi — explaining personality, career, relationships, health, and spiritual path in flowing prose."],
               ["♃", "Yoga Detection", "Gajakesari, Pancha Mahapurusha, Budhaditya, Neecha Bhanga — every significant yoga in your chart identified and explained in plain language."],
               ["♄", "Vimshottari Dasha", "Your complete Mahadasha and Antardasha timeline. Know exactly which planetary period you are in and what themes it brings right now."],
               ["☿", "Ask Anything", "Chat directly with your chart. Ask about career, marriage timing, lucky periods, remedies — specific answers rooted in your actual planetary positions."],
