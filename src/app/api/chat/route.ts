@@ -95,13 +95,7 @@ function classifyQueryLocal(msg: string): string {
   return "general";
 }
 
-// ─── Condensed reminder for follow-up messages — replaces full prompt rebuild ──
-// Carries just enough identity to keep the voice and core chart facts consistent
-// without re-sending the full 5-8K token analysis every turn.
 function buildCondensedReminder(cachedPrompt: string, voicePrompt: string): string {
-  // Pull out the most load-bearing parts only: voice + a trimmed slice of chart facts.
-  // We keep the OUTPUT RULES block (small, critical) and a short excerpt of
-  // identity/relationship/career facts so continuity holds without full resend.
   const outputRulesMatch = cachedPrompt.match(/── OUTPUT RULES ──[\s\S]*$/);
   const outputRules = outputRulesMatch ? outputRulesMatch[0] : "";
 
@@ -110,6 +104,39 @@ function buildCondensedReminder(cachedPrompt: string, voicePrompt: string): stri
     `\n── CONTINUING CONSULTATION ──\nYou already hold this person's full chart in memory from earlier in this conversation. Do not re-derive it. Speak with the same voice, specificity, and confluence-based reasoning as before. Stay consistent with anything already said in this thread.`,
     outputRules,
   ].filter(Boolean).join("\n\n");
+}
+
+// ─── Zima call with automatic retry on transient 5xx failures ────────────────
+async function callZimaWithRetry(
+  baseUrl: string,
+  apiKey: string,
+  body: any,
+  maxRetries = 1
+): Promise<Response> {
+  let lastRes: Response | null = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (res.ok) return res;
+
+    lastRes = res;
+
+    if (res.status >= 500 && attempt < maxRetries) {
+      console.log(`[diag] Zima returned ${res.status}, retrying (attempt ${attempt + 1}/${maxRetries})...`);
+      await new Promise(r => setTimeout(r, 800));
+      continue;
+    }
+
+    return res;
+  }
+  return lastRes!;
 }
 
 export async function POST(req: NextRequest) {
@@ -150,14 +177,10 @@ export async function POST(req: NextRequest) {
       userId = auth.userId;
       supabaseClient = auth.supabase;
 
-      // Check rate limit first (anti-abuse, applies to all tiers)
       await checkRateLimit(supabaseClient, userId, auth.tier === "pro" ? 15 : 8);
-
-      // Check monthly message limit
       await checkMessageLimit(supabaseClient, userId, auth.tier);
 
       if (chartId) {
-        // Create conversation if needed
         if (!conversationId) {
           const firstUserMsg = messages.find((m: { role: string }) => m.role === "user");
           const { data: conv } = await supabaseClient
@@ -172,7 +195,6 @@ export async function POST(req: NextRequest) {
           conversationId = conv?.id ?? null;
         }
 
-        // Save user message
         const lastUserMsg = messages[messages.length - 1];
         if (conversationId && lastUserMsg?.role === "user") {
           await supabaseClient.from("messages").insert({
@@ -183,7 +205,6 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        // Increment monthly counter
         await incrementMessageCount(supabaseClient, userId);
       }
 
@@ -203,7 +224,6 @@ export async function POST(req: NextRequest) {
           { status: 403, headers: { "Content-Type": "application/json" } }
         );
       }
-      // Not logged in — block completely
       if (e?.status === 401) {
         return new Response(
           JSON.stringify({ error: "Please sign in to use the AI chat.", authRequired: true }),
@@ -223,11 +243,6 @@ export async function POST(req: NextRequest) {
     let chartMemory: any = null;
     let usedCondensed = false;
 
-    // ─── Follow-up messages: try condensed reminder instead of full rebuild ──
-    // Only condense for low-stakes generic continuations. Any query needing
-    // specific protocol scaffolding (timing, relationship, career, identity)
-    // ALWAYS gets the full rebuild — condensing dropped the active protocol
-    // and timing-confluence data, causing generic templated answers.
     let preClassifiedQueryClass: string | null = null;
     let preClassification: any = null;
     if (isFollowUpMessage && queryClassifierOk) {
@@ -242,9 +257,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Only "general" has no dedicated protocol/scaffolding to lose — every other
-    // class (per queryClassifier.ts QUERY_PROTOCOLS) carries specific instructions
-    // that condensing would drop, causing generic templated output.
     const SAFE_TO_CONDENSE_CLASSES = ["general"];
     const needsFullRebuild =
       !preClassifiedQueryClass ||
@@ -264,7 +276,6 @@ export async function POST(req: NextRequest) {
           systemPrompt = buildCondensedReminder(convData.cached_system_prompt, buildVoicePrompt());
           usedCondensed = true;
           console.log("[diag] Using CONDENSED follow-up prompt — length=", systemPrompt.length, "(vs full cached length=", convData.cached_system_prompt.length, ")");
-          console.log("[diag] CONDENSED PROMPT FULL CONTENT:\n", systemPrompt); // TEMP DEBUG
         }
       } catch (e) {
         console.log("[diag] cache lookup failed, will rebuild full prompt:", (e as Error).message);
@@ -275,7 +286,6 @@ export async function POST(req: NextRequest) {
       try {
         console.log("[diag] Attempting salience pipeline...");
 
-        // Step 1: classify (reuse pre-classification from condense-check if available)
         let classification = preClassification;
         if (!classification) {
           const { createZimaClassifierClient } = await import("@/lib/zimaClassifierClient");
@@ -284,10 +294,8 @@ export async function POST(req: NextRequest) {
         }
         console.log("[diag] classify OK:", classification.queryClass, "via", classification.classifiedBy);
 
-        // Timing queries always need fresh transits — never serve from cache
         const isTimingQuery = (classification.queryClass as string).startsWith("timing_");
 
-        // Step 2: load memory
         if (memoryOk && chartId && userId) {
           try {
             chartMemory = await loadMemory(chartId);
@@ -297,11 +305,9 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        // Step 3: signature
         const lagnaRashiIndex = chart.lagna.rashiIndex ?? 0;
         let signature: any = null;
 
-        // Load from DB only for non-timing queries
         if (!isTimingQuery && supabaseClient && chartId) {
           try {
             const { data: saved } = await supabaseClient
@@ -331,7 +337,6 @@ export async function POST(req: NextRequest) {
           console.log("[diag] timing query — computing fresh with today's transits");
         }
 
-        // Compute fresh if not loaded from DB
         if (!signature) {
           signature = computeChartSignature(
             chart,
@@ -341,7 +346,6 @@ export async function POST(req: NextRequest) {
           );
           console.log("[diag] signature computed fresh OK, dominantAxis.length=", signature.dominantAxis?.length);
 
-          // Only cache non-timing signatures
           if (!isTimingQuery && supabaseClient && chartId) {
             supabaseClient.from("chart_salience").upsert({
               chart_id: chartId,
@@ -360,7 +364,6 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        // Step 4: build context
         const salienceContext = buildSalienceContext(
           signature,
           classification.queryClass,
@@ -397,7 +400,6 @@ export async function POST(req: NextRequest) {
         modelToUse = resolveModel(classification.modelTier);
         console.log(`[diag] FULL PIPELINE OK — model=${modelToUse} prompt.length=${systemPrompt.length}`);
 
-        // Cache this full prompt so follow-up messages can use the condensed version
         if (conversationId && supabaseClient && !isFollowUpMessage) {
           supabaseClient.from("conversations").update({
             cached_system_prompt: systemPrompt,
@@ -455,24 +457,65 @@ export async function POST(req: NextRequest) {
     console.log(`[diag] Calling Zima — model=${modelToUse} usedCondensed=${usedCondensed}`);
     console.log("[timing] pre-Zima:", Date.now() - startTime, "ms");
 
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
+    const zimaRequestBody = {
+      model: modelToUse,
+      max_tokens: 1200,
+      stream: true,
+      messages: [
+        { role: "system", content: systemPrompt! },
+        ...messages.slice(-10),
+      ],
+    };
+    console.log("[diag] Zima request total body size (chars):", JSON.stringify(zimaRequestBody).length);
+    console.log("[diag] Zima request message count + roles:", zimaRequestBody.messages.map((m: any) => `${m.role}:${m.content.length}`).join(", "));
+
+    let res = await callZimaWithRetry(baseUrl, apiKey, zimaRequestBody);
+
+    // ─── Fallback: if the normal request keeps failing, retry once more with
+    // conversation history stripped entirely (system prompt + current question
+    // only). This has been observed to be reliable even when requests that
+    // include a prior assistant turn crash Zima's backend with an empty 500.
+    // The user loses continuity for this one exchange but gets a real answer
+    // instead of an error. ─────────────────────────────────────────────────
+    let usedHistoryStrippedFallback = false;
+    if (!res.ok) {
+      console.log("[diag] Primary request failed, attempting fallback WITHOUT conversation history...");
+
+      // If the failing request used the condensed prompt, it has NO actual chart
+      // facts in it — condensed prompts rely entirely on conversation history to
+      // carry chart data. Stripping history while keeping the condensed prompt
+      // would leave the model with zero chart context. So for the fallback, we
+      // must always use a prompt that contains real chart facts directly.
+      let fallbackSystemPrompt = systemPrompt!;
+      if (usedCondensed) {
+        const chartContext = buildChartContext(details, chart);
+        fallbackSystemPrompt = [
+          buildVoicePrompt(),
+          chartContext ? `\n\nYOUR PRIVATE NOTES:\n${chartContext}\n\nTranslate into human experience. Never quote directly.` : "",
+          `\n\n── OUTPUT RULES ──\nNEVER say planet names, house numbers, Sanskrit terms unless user explicitly asks for technical analysis.\nNEVER produce generic observations. Every statement must be specific enough that a different person would say "that's not me."\nALWAYS include at least one behavioral contradiction — two genuine drives that collide in real life.\nTranslate everything into behavioral patterns, emotional textures, and qualities of time.`,
+        ].filter(Boolean).join("\n\n");
+        console.log("[diag] Fallback rebuilding prompt WITH real chart facts (was condensed) — length:", fallbackSystemPrompt.length);
+      }
+
+      const fallbackBody = {
         model: modelToUse,
         max_tokens: 1200,
         stream: true,
         messages: [
-          { role: "system", content: systemPrompt! },
-          ...messages.slice(-10),
+          { role: "system", content: fallbackSystemPrompt },
+          { role: "user", content: lastUserContent },
         ],
-      }),
-    });
-
-    console.log(`[diag] Zima status=${res.status}`);
+      };
+      const fallbackRes = await callZimaWithRetry(baseUrl, apiKey, fallbackBody, 0);
+      if (fallbackRes.ok) {
+        console.log("[diag] Fallback (no history) SUCCEEDED");
+        res = fallbackRes;
+        usedHistoryStrippedFallback = true;
+      } else {
+        console.log("[diag] Fallback (no history) ALSO failed, giving up");
+      }
+    }
+    console.log(`[diag] Zima status=${res.status}`, usedHistoryStrippedFallback ? "(via history-stripped fallback)" : "");
 
     if (!res.ok) {
       const errBody = await res.text();
@@ -566,7 +609,7 @@ function streamOpenAI(res: Response, persist: PersistArgs, conversationId: strin
 
       let buffer = "";
       let fullText = "";
-      let saved = false; // ← track whether we already saved
+      let saved = false;
 
       try {
         while (true) {
@@ -591,7 +634,7 @@ function streamOpenAI(res: Response, persist: PersistArgs, conversationId: strin
                 persist.supabaseUrl,
                 persist.supabaseKey,
               );
-              saved = true; // ← mark as saved
+              saved = true;
               controller.close();
               return;
             }
@@ -608,7 +651,7 @@ function streamOpenAI(res: Response, persist: PersistArgs, conversationId: strin
         }
       } finally {
         reader.releaseLock();
-        if (fullText && !saved) { // ← only save if not already saved
+        if (fullText && !saved) {
           await saveAssistantReply(
             fullText,
             persist.userId,
