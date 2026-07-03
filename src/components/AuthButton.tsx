@@ -109,7 +109,7 @@ export default function AuthButton() {
           {showExpiry && (
             <div style={{
               fontSize: "0.68rem",
-              color: isExpiringSoon ? "#FCA5A5" : "#C4BEDD",
+              color: isExpiringSoon ? "#FCA5A5" : "#E8C97A",
               fontFamily: "Cinzel, serif",
               letterSpacing: "0.5px",
             }}>
