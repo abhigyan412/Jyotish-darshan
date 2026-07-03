@@ -44,7 +44,7 @@ export default function DashaTimeline({ chart }: Props) {
                   <div className="text-sm mt-1" style={{ color: "#C4BEDD" }}>
                     Current Antardasha: {PLANET_META[activeAntar.planet].symbol} {activeAntar.planetName}
                     {" · ends "}
-                    {new Date(activeAntar.endDate).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}
+                    {new Date(activeAntar.endDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
                   </div>
                 )}
               </div>
@@ -81,9 +81,9 @@ export default function DashaTimeline({ chart }: Props) {
                 {a.planetName}
               </span>
               <span className="text-xs" style={{ color: "#9E96B8" }}>
-                {new Date(a.startDate).toLocaleDateString("en-IN", { month: "short", year: "2-digit" })}
+                {new Date(a.startDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" })}
                 {" – "}
-                {new Date(a.endDate).toLocaleDateString("en-IN", { month: "short", year: "2-digit" })}
+                {new Date(a.endDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" })}
               </span>
               {a.isActive && <span style={{ color: "var(--gold)", fontSize: 14 }}>{"✦"}</span>}
             </div>
