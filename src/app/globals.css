@@ -54,6 +54,13 @@ body {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.5; }
 }
+@keyframes scrollHintPulse {
+  0%, 100% { opacity: 0.4; transform: translateX(0); }
+  50% { opacity: 1; transform: translateX(3px); }
+}
+.scroll-hint-arrow {
+  animation: scrollHintPulse 1.8s ease-in-out infinite;
+}
 
 @keyframes slideDown {
   from {

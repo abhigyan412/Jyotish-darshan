@@ -274,26 +274,43 @@ export default function AppPage() {
                 </button>
               </div>
               {/* Tab bar */}
-              <div className="flex gap-1 p-1 rounded-xl overflow-x-auto" style={{ background: "var(--surface2)" }}>
-                {TABS.map(t => (
-                  <button
-                    key={t.key}
-                    onClick={() => handleTabChange(t.key)}
-                    className="flex-1 py-2 px-2 rounded-lg text-center transition-all whitespace-nowrap"
-                    style={{
-                      fontFamily: "Cinzel Decorative, serif",
-                      fontSize: 11, letterSpacing: 0.5,
-                      background: activeTab === t.key ? "rgba(201,168,76,0.15)" : "transparent",
-                      border: `0.5px solid ${activeTab === t.key ? "rgba(201,168,76,0.4)" : "transparent"}`,
-                      color: activeTab === t.key ? "var(--gold)" : "var(--dim)",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <div style={{ fontSize: 14, marginBottom: 2 }}>{t.icon}</div>
-                    {t.label}
-                  </button>
-                ))}
-              </div>
+<div style={{ position: "relative" }}>
+  <div className="flex gap-1 p-1 rounded-xl overflow-x-auto" style={{ background: "var(--surface2)" }}>
+    {TABS.map(t => (
+      <button
+        key={t.key}
+        onClick={() => handleTabChange(t.key)}
+        className="flex-1 py-2 px-2 rounded-lg text-center transition-all whitespace-nowrap"
+        style={{
+          fontFamily: "Cinzel Decorative, serif",
+          fontSize: 11, letterSpacing: 0.5,
+          background: activeTab === t.key ? "rgba(201,168,76,0.15)" : "transparent",
+          border: `0.5px solid ${activeTab === t.key ? "rgba(201,168,76,0.4)" : "transparent"}`,
+          color: activeTab === t.key ? "var(--gold)" : "var(--dim)",
+          cursor: "pointer",
+        }}
+      >
+        <div style={{ fontSize: 14, marginBottom: 2 }}>{t.icon}</div>
+        {t.label}
+      </button>
+    ))}
+  </div>
+
+  {/* Gold fade + gently pulsing arrow — signals more tabs are scrollable */}
+  <div style={{
+    position: "absolute", top: 4, right: 4, bottom: 4, width: 32,
+    background: "linear-gradient(90deg, transparent, var(--surface2) 65%)",
+    display: "flex", alignItems: "center", justifyContent: "flex-end",
+    pointerEvents: "none", borderRadius: "0 12px 12px 0",
+  }}>
+    <span className="scroll-hint-arrow" style={{
+      color: "var(--gold)", fontSize: 16, marginRight: 3,
+      fontFamily: "Cinzel Decorative, serif",
+    }}>
+      ✦
+    </span>
+  </div>
+</div>
 
               {/* Tab panels */}
               <div className="mystic-card p-5">
