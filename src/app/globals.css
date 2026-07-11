@@ -45,6 +45,11 @@ body {
   to   { transform: rotate(360deg); }
 }
 
+@keyframes fabPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 8px 24px rgba(201,168,76,0.4); }
+  50% { transform: scale(1.05); box-shadow: 0 8px 32px rgba(201,168,76,0.6); }
+}
+
 @keyframes shimmer {
   0%   { background-position: -200% center; }
   100% { background-position: 200% center; }
