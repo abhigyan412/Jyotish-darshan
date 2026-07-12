@@ -26,6 +26,47 @@ const BUBBLES = [
   { s: "♓", l: 88, sz: 46, d: 14, dur: 29, o: 0.05 },
 ];
 
+
+function EnginePipelineDiagram() {
+  return (
+    <svg viewBox="0 0 680 560" style={{ width: "100%", maxWidth: 560, display: "block", margin: "0 auto" }}>
+      <defs>
+        <marker id="lp-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M2 1L8 5L2 9" fill="none" stroke="#C9A84C" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </marker>
+      </defs>
+
+      <rect x="190" y="40" width="300" height="56" rx="8" fill="rgba(201,168,76,0.06)" stroke="rgba(201,168,76,0.25)" strokeWidth="0.5" />
+      <text x="340" y="60" textAnchor="middle" dominantBaseline="central" fill="#E8E4D9" fontFamily="Cinzel, serif" fontSize="18">Your birth chart</text>
+      <text x="340" y="78" textAnchor="middle" dominantBaseline="central" fill="#9E96B8" fontSize="14">Precise astronomical calculation</text>
+
+      <line x1="340" y1="96" x2="340" y2="132" stroke="#C9A84C" strokeWidth="1" markerEnd="url(#lp-arrow)" />
+
+      <rect x="140" y="132" width="400" height="290" rx="20" fill="rgba(201,168,76,0.03)" stroke="rgba(201,168,76,0.3)" strokeWidth="0.5" />
+      <text x="170" y="160" fill="#C9A84C" fontFamily="Cinzel Decorative, serif" fontSize="18">Astrology engine</text>
+      <text x="170" y="178" fill="#9E96B8" fontSize="14">Runs before the AI writes a word</text>
+
+      <rect x="170" y="198" width="340" height="56" rx="10" fill="rgba(201,168,76,0.08)" stroke="rgba(201,168,76,0.2)" strokeWidth="0.5" />
+      <text x="340" y="218" textAnchor="middle" dominantBaseline="central" fill="#E8C97A" fontFamily="Cinzel, serif" fontSize="18">Dasha weighting</text>
+      <text x="340" y="236" textAnchor="middle" dominantBaseline="central" fill="#C4BEDD" fontSize="16">Mahadasha and antardasha activation</text>
+
+      <rect x="170" y="270" width="340" height="56" rx="10" fill="rgba(201,168,76,0.08)" stroke="rgba(201,168,76,0.2)" strokeWidth="0.5" />
+      <text x="340" y="290" textAnchor="middle" dominantBaseline="central" fill="#E8C97A" fontFamily="Cinzel, serif" fontSize="18">Rarity scoring</text>
+      <text x="340" y="308" textAnchor="middle" dominantBaseline="central" fill="#C4BEDD" fontSize="16">How unique this combination is</text>
+
+      <rect x="170" y="342" width="340" height="56" rx="10" fill="rgba(201,168,76,0.08)" stroke="rgba(201,168,76,0.2)" strokeWidth="0.5" />
+      <text x="340" y="362" textAnchor="middle" dominantBaseline="central" fill="#E8C97A" fontFamily="Cinzel, serif" fontSize="18">Timing confluence</text>
+      <text x="340" y="380" textAnchor="middle" dominantBaseline="central" fill="#C4BEDD" fontSize="16">Cross-checks dasha, transit, natal</text>
+
+      <line x1="340" y1="422" x2="340" y2="458" stroke="#C9A84C" strokeWidth="1" markerEnd="url(#lp-arrow)" />
+
+      <rect x="190" y="458" width="300" height="56" rx="8" fill="rgba(201,168,76,0.06)" stroke="rgba(201,168,76,0.25)" strokeWidth="0.5" />
+      <text x="340" y="478" textAnchor="middle" dominantBaseline="central" fill="#E8E4D9" fontFamily="Cinzel, serif" fontSize="18">Your personalized reading</text>
+      <text x="340" y="496" textAnchor="middle" dominantBaseline="central" fill="#9E96B8" fontSize="16">AI translates the signal into words</text>
+    </svg>
+  );
+}
+
 export default function LandingPage() {
   return (
     <>
@@ -245,7 +286,7 @@ export default function LandingPage() {
           </div>
         </section>
 
-       <div className="lp-divider"><span>✦</span></div>
+        <div className="lp-divider"><span>✦</span></div>
 
         <section className="lp-section" style={{ textAlign: "center" }}>
           <div style={{
@@ -284,6 +325,19 @@ export default function LandingPage() {
         </section>
 
         <div className="lp-divider"><span>☽</span></div>
+
+        {/* ── UNDER THE HOOD — moved before Pricing so the differentiation
+             case lands before the price does, not after ── */}
+        <section className="lp-section" style={{ textAlign: "center" }}>
+          <div className="lp-label" style={{ display: "block" }}>✦ Under the Hood</div>
+          <h2 className="lp-h2">This Isn't Just AI Guessing</h2>
+          <p className="lp-lead" style={{ margin: "0 auto 2rem" }}>
+            Pasting your chart into ChatGPT skips straight from data to guesswork. Here's what actually runs in between on Jyotish Darshan.
+          </p>
+          <EnginePipelineDiagram />
+        </section>
+
+        <div className="lp-divider"><span>✦</span></div>
 
         {/* ── PRICING ── */}
         <section className="lp-section" style={{ textAlign: "center" }}>
@@ -366,15 +420,15 @@ export default function LandingPage() {
               <div className="lp-compare-cell center" style={{ fontFamily: "Cinzel, serif", fontSize: "0.65rem", letterSpacing: "2px", color: "#9E96B8", padding: "1rem 1.25rem" }}>PRO</div>
             </div>
             {[
-              ["Kundli Generation",         "✦", "✦", "✦"],
-              ["Planetary Positions",        "✦", "✦", "✦"],
-              ["Yoga Detection",             "✦", "✦", "✦"],
-              ["Vimshottari Dasha",          "✦", "✦", "✦"],
-              ["Saved Charts",               "2", "5", "50"],
-              ["AI Messages",                "3/month", "20/week", "250/month"],
-              ["Yearly Predictions",         "–", "✦", "✦"],
-              ["Transit Analysis",           "–", "✦", "✦"],
-              ["Priority Support",           "–", "–", "✦"],
+              ["Kundli Generation", "✦", "✦", "✦"],
+              ["Planetary Positions", "✦", "✦", "✦"],
+              ["Yoga Detection", "✦", "✦", "✦"],
+              ["Vimshottari Dasha", "✦", "✦", "✦"],
+              ["Saved Charts", "2", "5", "50"],
+              ["AI Messages", "3/month", "20/week", "250/month"],
+              ["Yearly Predictions", "–", "✦", "✦"],
+              ["Transit Analysis", "–", "✦", "✦"],
+              ["Priority Support", "–", "–", "✦"],
             ].map(([feature, free, weekly, pro]) => (
               <div key={feature} className="lp-compare-row">
                 <div className="lp-compare-cell" style={{ color: "#C4BEDD", fontSize: "0.82rem" }}>{feature}</div>
@@ -394,6 +448,7 @@ export default function LandingPage() {
           <div className="lp-faq" style={{ marginTop: "3rem" }}>
             {[
               ["How accurate are the calculations?", "We use the Lahiri Ayanamsa (the standard adopted by the Government of India) with VSOP87 planetary positions. Results are accurate to within 1–2 degrees — sufficient for reliable house and yoga determination."],
+              ["Why not just paste my chart into ChatGPT?", "You can — but ChatGPT doesn't calculate your chart, it just talks about whatever you paste in. Jyotish Darshan computes your actual planetary positions, dasha timeline, and yogas using verified astronomical calculations, then layers a purpose-built astrological engine on top — one that tracks dasha activation, timing confluences, and rarity of specific chart combinations before the AI ever writes a word. It also remembers your previous readings, so it builds on what's already been said instead of starting from zero every conversation. Generic AI can describe astrology in general; it can't calculate and track your specific chart the way this does."],
               ["Is my data private?", "Your birth details are used only to generate your chart and are not stored on our servers unless you create an account. We do not sell or share any personal information."],
               ["What's the difference between Weekly and Pro?", "Weekly is a low-commitment way to try full AI readings — ₹99 gets you 20 messages over 7 days, perfect for working through one specific question. Pro is for ongoing use across the month, with 250 messages and priority support."],
               ["Can I cancel my subscription anytime?", "Yes — cancel anytime from your account. You keep access until the end of your current billing period. No questions asked."],
@@ -415,7 +470,8 @@ export default function LandingPage() {
           <Link href="/app" className="lp-btn-primary" style={{ fontSize: "0.85rem", padding: "1.2rem 3rem" }}>✦ Generate My Free Kundli ✦</Link>
         </div>
         {/* Prefetch charts on hover */}
-        <script dangerouslySetInnerHTML={{ __html: `
+        <script dangerouslySetInnerHTML={{
+          __html: `
           document.addEventListener('DOMContentLoaded', function() {
             var btns = document.querySelectorAll('a[href="/app"]');
             var prefetched = false;
