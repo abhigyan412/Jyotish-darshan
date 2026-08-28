@@ -30,13 +30,15 @@ export async function requireAuth(): Promise<AuthContext> {
   // Get tier + subscription status from profile
   const { data: profile } = await supabase
     .from("profiles")
-    .select("tier, current_period_end, messages_used, messages_reset_at")
+    .select("tier, current_period_end, messages_used, messages_reset_at, is_lifetime")
     .eq("id", user.id)
     .single();
 
-  // Auto-downgrade to free if subscription expired
+  // Auto-downgrade to free if subscription expired — lifetime accounts are
+  // exempt and never downgrade regardless of current_period_end.
   let tier = (profile?.tier ?? "free") as SubscriptionTier;
   if (
+    !profile?.is_lifetime &&
     tier !== "free" &&
     profile?.current_period_end &&
     new Date(profile.current_period_end) < new Date()

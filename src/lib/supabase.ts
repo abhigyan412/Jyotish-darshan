@@ -31,6 +31,7 @@ export interface Profile {
   cancel_at_period_end: boolean;
   messages_used: number;
   messages_reset_at: string | null;
+  is_lifetime: boolean;
 }
 
 export interface DbChart {
