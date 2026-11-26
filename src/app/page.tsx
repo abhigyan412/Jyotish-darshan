@@ -303,7 +303,7 @@ export default function LandingPage() {
             {[
               ["☉", "Lahiri Ayanamsa", "Government of India standard sidereal calculations"],
               ["☽", "9 Grahas · 12 Bhavas", "Complete Vedic planetary positions with degrees"],
-              ["✦", "AI-Powered Readings", "Claude AI trained on classical Jyotish shastra"],
+              ["✦", "AI-Powered Readings", "AI grounded in classical Jyotish shastra"],
               ["♄", "Vimshottari Dasha", "Full Mahadasha & Antardasha timeline"],
               ["♃", "Yoga Detection", "Raj, Dhana, and Mahapurusha yogas identified"],
               ["☿", "Real-time Transits", "Today's planetary positions overlaid on your chart"],

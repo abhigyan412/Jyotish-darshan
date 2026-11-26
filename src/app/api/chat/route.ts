@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { buildVoicePrompt, buildChartContext, buildYearlyPredictionProtocol, NAKSHATRA_DATA } from "@/lib/promptEngine";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 
-const ZIMA_BASE_URL = "https://www.zima.chat/api/v1";
+import { LLM_BASE_URL, getLlmApiKey, resolveModel as resolveModelForTier } from "@/lib/llm";
 
 let salienceEngineOk = false;
 let contradictionsOk = false;
@@ -106,8 +106,8 @@ function buildCondensedReminder(cachedPrompt: string, voicePrompt: string): stri
   ].filter(Boolean).join("\n\n");
 }
 
-// ─── Zima call with automatic retry on transient 5xx failures ────────────────
-async function callZimaWithRetry(
+// ─── LLM call with automatic retry on transient 5xx / 429 failures ──────────
+async function callLLMWithRetry(
   baseUrl: string,
   apiKey: string,
   body: any,
@@ -128,8 +128,8 @@ async function callZimaWithRetry(
 
     lastRes = res;
 
-    if (res.status >= 500 && attempt < maxRetries) {
-      console.log(`[diag] Zima returned ${res.status}, retrying (attempt ${attempt + 1}/${maxRetries})...`);
+    if ((res.status >= 500 || res.status === 429) && attempt < maxRetries) {
+      console.log(`[diag] LLM returned ${res.status}, retrying (attempt ${attempt + 1}/${maxRetries})...`);
       await new Promise(r => setTimeout(r, 800));
       continue;
     }
@@ -151,8 +151,8 @@ export async function POST(req: NextRequest) {
       transitPlanets,
     } = await req.json();
 
-    const apiKey = process.env.ZIMA_API_KEY || "";
-    const baseUrl = process.env.ZIMA_BASE_URL || ZIMA_BASE_URL;
+    const apiKey = getLlmApiKey();
+    const baseUrl = LLM_BASE_URL;
 
     if (!apiKey) {
       return new Response(JSON.stringify({ error: "API key not configured." }), {
@@ -280,7 +280,7 @@ export async function POST(req: NextRequest) {
     const isFollowUpMessage = userTurnCount > 1;
 
     let systemPrompt: string;
-    let modelToUse = "claude-sonnet-4.5";
+    let modelToUse = resolveModelForTier("standard");
     let chartMemory: any = null;
     let usedCondensed = false;
 
@@ -288,8 +288,8 @@ export async function POST(req: NextRequest) {
     let preClassification: any = null;
     if (isFollowUpMessage && queryClassifierOk) {
       try {
-        const { createZimaClassifierClient } = await import("@/lib/zimaClassifierClient");
-        const classifierClient = apiKey ? createZimaClassifierClient(apiKey) : undefined;
+        const { createClassifierClient } = await import("@/lib/openaiClassifierClient");
+        const classifierClient = apiKey ? createClassifierClient(apiKey) : undefined;
         preClassification = await classifyQuery(lastUserContent, messages.slice(-6), classifierClient);
         preClassifiedQueryClass = preClassification.queryClass;
         console.log("[diag] classification stage used:", preClassification.classifiedBy, "class=", preClassifiedQueryClass);
@@ -329,8 +329,8 @@ export async function POST(req: NextRequest) {
 
         let classification = preClassification;
         if (!classification) {
-          const { createZimaClassifierClient } = await import("@/lib/zimaClassifierClient");
-          const classifierClient = apiKey ? createZimaClassifierClient(apiKey) : undefined;
+          const { createClassifierClient } = await import("@/lib/openaiClassifierClient");
+          const classifierClient = apiKey ? createClassifierClient(apiKey) : undefined;
           classification = await classifyQuery(lastUserContent, messages.slice(-6), classifierClient);
         }
         console.log("[diag] classify OK:", classification.queryClass, "via", classification.classifiedBy);
@@ -463,7 +463,7 @@ export async function POST(req: NextRequest) {
           yearlyProto,
         ].filter(Boolean).join("\n\n");
 
-        modelToUse = "claude-sonnet-4.5";
+        modelToUse = resolveModelForTier("standard");
         console.log("[diag] Fell back to safe path — prompt.length=", systemPrompt.length);
       }
 
@@ -482,7 +482,7 @@ export async function POST(req: NextRequest) {
         yearlyProto,
       ].filter(Boolean).join("\n\n");
 
-      modelToUse = "claude-sonnet-4.5";
+      modelToUse = resolveModelForTier("standard");
     }
 
     const persistArgs: PersistArgs = {
@@ -495,27 +495,27 @@ export async function POST(req: NextRequest) {
       supabaseKey: process.env.SUPABASE_SERVICE_ROLE_KEY!,
     };
 
-    console.log(`[diag] Calling Zima — model=${modelToUse} usedCondensed=${usedCondensed}`);
-    console.log("[timing] pre-Zima:", Date.now() - startTime, "ms");
+    console.log(`[diag] Calling LLM — model=${modelToUse} usedCondensed=${usedCondensed}`);
+    console.log("[timing] pre-LLM:", Date.now() - startTime, "ms");
 
-    const zimaRequestBody = {
+    const llmRequestBody = {
       model: modelToUse,
-      max_tokens: 1200,
+      max_completion_tokens: 1200,
       stream: true,
       messages: [
         { role: "system", content: systemPrompt! },
         ...messages.slice(-10),
       ],
     };
-    console.log("[diag] Zima request total body size (chars):", JSON.stringify(zimaRequestBody).length);
-    console.log("[diag] Zima request message count + roles:", zimaRequestBody.messages.map((m: any) => `${m.role}:${m.content.length}`).join(", "));
+    console.log("[diag] LLM request total body size (chars):", JSON.stringify(llmRequestBody).length);
+    console.log("[diag] LLM request message count + roles:", llmRequestBody.messages.map((m: any) => `${m.role}:${m.content.length}`).join(", "));
 
-    let res = await callZimaWithRetry(baseUrl, apiKey, zimaRequestBody);
+    let res = await callLLMWithRetry(baseUrl, apiKey, llmRequestBody);
 
     // ─── Fallback: if the normal request keeps failing, retry once more with
     // conversation history stripped entirely (system prompt + current question
     // only). This has been observed to be reliable even when requests that
-    // include a prior assistant turn crash Zima's backend with an empty 500.
+    // include a prior assistant turn crashed the previous gateway with an empty 500.
     // The user loses continuity for this one exchange but gets a real answer
     // instead of an error. ─────────────────────────────────────────────────
     let usedHistoryStrippedFallback = false;
@@ -540,14 +540,14 @@ export async function POST(req: NextRequest) {
 
       const fallbackBody = {
         model: modelToUse,
-        max_tokens: 1200,
+        max_completion_tokens: 1200,
         stream: true,
         messages: [
           { role: "system", content: fallbackSystemPrompt },
           { role: "user", content: lastUserContent },
         ],
       };
-      const fallbackRes = await callZimaWithRetry(baseUrl, apiKey, fallbackBody, 0);
+      const fallbackRes = await callLLMWithRetry(baseUrl, apiKey, fallbackBody, 0);
       if (fallbackRes.ok) {
         console.log("[diag] Fallback (no history) SUCCEEDED");
         res = fallbackRes;
@@ -556,15 +556,15 @@ export async function POST(req: NextRequest) {
         console.log("[diag] Fallback (no history) ALSO failed, giving up");
       }
     }
-    console.log(`[diag] Zima status=${res.status}`, usedHistoryStrippedFallback ? "(via history-stripped fallback)" : "");
+    console.log(`[diag] LLM status=${res.status}`, usedHistoryStrippedFallback ? "(via history-stripped fallback)" : "");
 
     if (!res.ok) {
       const errBody = await res.text();
       const headersObj: Record<string, string> = {};
       res.headers.forEach((value, key) => { headersObj[key] = value; });
-      console.error("[diag] Zima error status:", res.status, res.statusText);
-      console.error("[diag] Zima error headers:", JSON.stringify(headersObj));
-      console.error("[diag] Zima error body (full):", errBody);
+      console.error("[diag] LLM error status:", res.status, res.statusText);
+      console.error("[diag] LLM error headers:", JSON.stringify(headersObj));
+      console.error("[diag] LLM error body (full):", errBody);
       console.error("[diag] Request that failed — model:", modelToUse, "promptLength:", systemPrompt!.length, "messageCount:", messages.length);
       return new Response(
         JSON.stringify({ error: `Upstream error: ${res.status}` }),
@@ -704,7 +704,7 @@ function streamOpenAI(res: Response, persist: PersistArgs, conversationId: strin
             persist.supabaseKey,
           );
         } else if (!fullText) {
-          console.error("[stream] EMPTY — Zima returned no content");
+          console.error("[stream] EMPTY — LLM returned no content");
         }
         controller.close();
       }

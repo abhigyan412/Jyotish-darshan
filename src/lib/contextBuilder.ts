@@ -1,14 +1,14 @@
 // ============================================================
 // contextBuilder.ts
 // Assembles the final system prompt for every AI call.
-// This is the last step before the Anthropic API is called.
+// This is the last step before the LLM API is called.
 //
 // Pipeline this file completes:
 //   ChartCalculation
 //     → salienceEngine    (ChartSignature)
 //     → queryClassifier   (QueryClass + protocol)
 //     → contextBuilder    (final system prompt) ← THIS FILE
-//     → Anthropic API     (streaming response)
+//     → LLM API (OpenAI)  (streaming response)
 //
 // What it assembles (in order):
 //   1. Voice prompt        — WHO the AI is (from promptEngine.ts)
@@ -19,9 +19,9 @@
 //
 // Token budget enforcement:
 //   Full chart (technical_mode): ~8000 tokens
-//   Deep reading (opus queries):  ~6000 tokens
-//   Standard reading (sonnet):    ~4500 tokens
-//   Quick query (haiku):          ~2000 tokens
+//   Deep reading (deep tier):     ~6000 tokens
+//   Standard reading (standard):  ~4500 tokens
+//   Quick query (fast tier):      ~2000 tokens
 // ============================================================
 
 import type { KundliChart, BirthDetails } from "@/types"
@@ -31,6 +31,7 @@ import type { ChartMemory }               from "./memory"
 import { buildVoicePrompt, buildChartContext } from "./promptEngine"
 import { buildSalienceContext }           from "./salienceEngine"
 import { QUERY_PROTOCOLS, needsFullChart, needsPartnerSignature, needsTimingAnalysis } from "./queryClassifier"
+import { resolveModel }                   from "./llm"
 
 // ============================================================
 // TYPES
@@ -204,19 +205,16 @@ function selectSalienceLayers(
 
 /**
  * Builds the complete system prompt for an AI call.
- * Call this in your API route handler, right before the Anthropic call.
+ * Call this in your API route handler, right before the LLM call.
  *
  * @param input — all context needed to build the prompt
  * @returns BuiltContext with systemPrompt ready to use
  *
  * Usage in API route:
  *   const built = buildContext(input)
- *   const stream = await anthropic.messages.stream({
- *     model: built.modelToUse,
- *     system: built.systemPrompt,
- *     messages: [...conversationHistory, { role: "user", content: message }],
- *     max_tokens: 1200,
- *   })
+ *   // POST {LLM_BASE_URL}/chat/completions with:
+ *   //   model: built.modelToUse
+ *   //   messages: [{ role: "system", content: built.systemPrompt }, ...history]
  */
 export function buildContext(input: ContextBuildInput): BuiltContext {
   const {
@@ -301,18 +299,11 @@ export function buildContext(input: ContextBuildInput): BuiltContext {
     )
   }
 
-  // Resolve model string from tier
-  const MODEL_MAP: Record<string, string> = {
-    haiku:  "claude-haiku-4-5-20251001",
-    sonnet: "claude-sonnet-4-20250514",
-    opus:   "claude-opus-4-5-20251101",
-  }
-
   return {
     systemPrompt,
     estimatedTokens,
     layersIncluded,
-    modelToUse: MODEL_MAP[modelTier] ?? MODEL_MAP.sonnet,
+    modelToUse: resolveModel(modelTier),
   }
 }
 

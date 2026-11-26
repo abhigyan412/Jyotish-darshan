@@ -5,12 +5,12 @@
 //
 // Architecture: two-stage
 //   Stage 1 — deterministic regex/keyword matching (~2ms, free)
-//   Stage 2 — Haiku AI fallback for ambiguous messages (~300ms, cheap)
+//   Stage 2 — small-model AI fallback for ambiguous messages (~300ms, cheap)
 //
 // The query class controls:
 //   - Which salience layers are injected (marriage? career? identity?)
 //   - Which protocol runs in the system prompt
-//   - Which model is used (Haiku / Sonnet / Opus)
+//   - Which model tier is used (fast / standard / deep)
 //   - Token budget for the context
 //
 // Usage:
@@ -18,10 +18,10 @@
 //   const context = buildSalienceContext(signature, result.queryClass, details);
 // ============================================================
 
-// Duck-typed interface — avoids @anthropic-ai/sdk dependency.
-// The chat route uses Zima (OpenAI-compatible); Stage 2 AI classification
-// is optional and only runs when a compatible client is passed explicitly.
-interface AnthropicLike {
+// Duck-typed client interface — keeps the classifier provider-agnostic.
+// The chat route passes an OpenAI-backed adapter (openaiClassifierClient.ts);
+// Stage 2 AI classification only runs when a client is passed explicitly.
+interface ClassifierClient {
   messages: {
     create(params: {
       model: string;
@@ -51,7 +51,9 @@ export type QueryClass =
   | "spiritual_dharma"         // Karma / past life / spiritual path / moksha
   | "general"                  // Catch-all for unclear or conversational queries
 
-export type ModelTier = "haiku" | "sonnet" | "opus"
+import type { ModelTier } from "@/lib/llm"
+export type { ModelTier }
+export { resolveModel } from "@/lib/llm"
 
 export interface ClassificationResult {
   queryClass: QueryClass
@@ -65,24 +67,25 @@ export interface ClassificationResult {
 // ============================================================
 // MODEL ROUTING TABLE
 // Maps each query class to the appropriate model and token budget.
-// Haiku for simple/fast, Sonnet for most readings, Opus for deep.
+// "fast" for simple, "standard" for most readings, "deep" for synthesis-heavy ones.
+// Tier → concrete model id lives in llm.ts.
 // ============================================================
 
 const MODEL_ROUTING: Record<QueryClass, { tier: ModelTier; tokens: number }> = {
-  timing_marriage:           { tier: "sonnet", tokens: 5000 },
-  timing_career:             { tier: "sonnet", tokens: 4500 },
-  timing_general:            { tier: "sonnet", tokens: 4000 },
-  timing_yearly:             { tier: "sonnet",   tokens: 6000 },
-  identity_core:             { tier: "sonnet",   tokens: 6000 },
-  identity_contradiction:    { tier: "opus",   tokens: 6000 },
-  relationship_partner:      { tier: "sonnet", tokens: 5500 },
-  relationship_compatibility:{ tier: "sonnet", tokens: 5500 },
-  career_direction:          { tier: "sonnet", tokens: 5000 },
-  health:                    { tier: "sonnet", tokens: 4000 },
-  fact_mode:                 { tier: "sonnet", tokens: 4000 },
-  technical_mode:            { tier: "sonnet", tokens: 8000 }, // Full chart needed
-  spiritual_dharma:          { tier: "opus",   tokens: 6000 },
-  general:                   { tier: "sonnet", tokens: 4000 },
+  timing_marriage:           { tier: "standard", tokens: 5000 },
+  timing_career:             { tier: "standard", tokens: 4500 },
+  timing_general:            { tier: "standard", tokens: 4000 },
+  timing_yearly:             { tier: "standard", tokens: 6000 },
+  identity_core:             { tier: "standard", tokens: 6000 },
+  identity_contradiction:    { tier: "deep",     tokens: 6000 },
+  relationship_partner:      { tier: "standard", tokens: 5500 },
+  relationship_compatibility:{ tier: "standard", tokens: 5500 },
+  career_direction:          { tier: "standard", tokens: 5000 },
+  health:                    { tier: "standard", tokens: 4000 },
+  fact_mode:                 { tier: "standard", tokens: 4000 },
+  technical_mode:            { tier: "standard", tokens: 8000 }, // Full chart needed
+  spiritual_dharma:          { tier: "deep",     tokens: 6000 },
+  general:                   { tier: "standard", tokens: 4000 },
 }
 
 // ============================================================
@@ -347,14 +350,14 @@ function summarizeHistory(history: Array<{ role: string; content: string }>, max
 }
 
 // ============================================================
-// STAGE 2: AI CLASSIFICATION (Haiku — fast and cheap)
+// STAGE 2: AI CLASSIFICATION (small model — fast and cheap)
 // Only called when Stage 1 doesn't produce high-confidence match.
 // ============================================================
 
 async function classifyWithAI(
   message: string,
   conversationHistory: Array<{ role: string; content: string }>,
-  client: AnthropicLike
+  client: ClassifierClient
 ): Promise<{ queryClass: QueryClass; confidence: number; subIntent?: string }> {
 
   const historyContext = summarizeHistory(conversationHistory)
@@ -385,7 +388,7 @@ Respond with ONLY a JSON object, no other text:
 {"queryClass": "...", "confidence": 0.0-1.0, "subIntent": "one short phrase about what specifically they want"}`
 
   const response = await client.messages.create({
-    model: "claude-haiku-4-5-20251001",
+    model: "classifier", // adapter picks the actual model (see llm.ts)
     max_tokens: 100,
     messages: [{ role: "user", content: prompt }],
   })
@@ -411,20 +414,20 @@ Respond with ONLY a JSON object, no other text:
 /**
  * Classifies a user message into a QueryClass.
  * Stage 1: deterministic pattern matching (fast, free)
- * Stage 2: Haiku AI fallback for ambiguous messages (only when needed)
+ * Stage 2: small-model AI fallback for ambiguous messages (only when needed)
  *
  * @param message            — the user's current message
  * @param conversationHistory — previous turns for context
- * @param client              — Anthropic client (only used if Stage 2 needed)
+ * @param client              — LLM classifier client (only used if Stage 2 needed)
  *
  * Usage in API route:
- *   const result = await classifyQuery(message, history, anthropicClient)
+ *   const result = await classifyQuery(message, history, classifierClient)
  *   const context = buildSalienceContext(signature, result.queryClass, details)
  */
 export async function classifyQuery(
   message: string,
   conversationHistory: Array<{ role: string; content: string }> = [],
-  client?: AnthropicLike
+  client?: ClassifierClient
 ): Promise<ClassificationResult> {
 
   const normalizedMsg = message.trim().toLowerCase()
@@ -488,7 +491,7 @@ export async function classifyQuery(
   return {
     queryClass: "general",
     confidence: 0.5,
-    modelTier: "sonnet",
+    modelTier: "standard",
     tokenBudget: 4000,
     classifiedBy: "pattern",
   }
@@ -649,23 +652,12 @@ export function needsFullChart(qc: QueryClass): boolean {
 }
 
 /**
- * Returns true if this query class should use Opus.
+ * Returns true if this query class should use the deep model tier.
  */
 export function isDeepQuery(qc: QueryClass): boolean {
-  return MODEL_ROUTING[qc].tier === "opus"
+  return MODEL_ROUTING[qc].tier === "deep"
 }
 
-/**
- * Maps model tier to actual Anthropic model string.
- */
-export function resolveModel(tier: ModelTier): string {
-  switch (tier) {
-    case "haiku":  return "claude-haiku-4.5"
-    case "sonnet": return "claude-sonnet-4.5"
-    case "opus":   return "claude-opus-4.5"
-    default:       return "claude-sonnet-4.5"
-  }
-}
 // ============================================================
 // CONVERSATION-LEVEL CONTEXT EXTRACTOR
 // Extracts what the user actually cares about from history.

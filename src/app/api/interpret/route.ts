@@ -3,16 +3,9 @@ import type { BirthDetails, KundliChart, InterpretationSection } from "@/types";
 import { PLANET_META } from "@/lib/astro";
 import { buildSystemPrompt } from "@/lib/promptEngine";
 import { requireAuth } from "@/lib/auth";
+import { LLM_BASE_URL, getLlmApiKey, resolveModel } from "@/lib/llm";
 
 export const runtime = "edge";
-
-const ZIMA_BASE_URL = "https://www.zima.chat/api/v1";
-const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
-
-const MODEL_IDS = {
-  zima: "claude-opus-4.5",
-  anthropic: "claude-sonnet-4-20250514",
-};
 
 function buildPrompt(
   section: InterpretationSection,
@@ -121,10 +114,6 @@ Be specific, practical, and concise. About 300 words.`,
   return prompts[section];
 }
 
-function detectProvider(apiKey: string): "zima" | "anthropic" {
-  return apiKey.startsWith("sk-ant-") ? "anthropic" : "zima";
-}
-
 async function streamViaOpenAICompat(
   apiKey: string,
   baseUrl: string,
@@ -140,7 +129,7 @@ async function streamViaOpenAICompat(
     },
     body: JSON.stringify({
       model: modelId,
-      max_tokens: 4096,
+      max_completion_tokens: 4096,
       stream: true,
       messages: [
         { role: "system", content: systemPrompt },
@@ -198,80 +187,6 @@ async function streamViaOpenAICompat(
   });
 }
 
-async function streamViaAnthropic(
-  apiKey: string,
-  modelId: string,
-  systemPrompt: string,
-  userPrompt: string,
-): Promise<Response> {
-  const res = await fetch(`${ANTHROPIC_BASE_URL}/v1/messages`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
-      "anthropic-dangerous-direct-browser-access": "true",
-    },
-    body: JSON.stringify({
-      model: modelId,
-      max_tokens: 4096,
-      stream: true,
-      system: systemPrompt,
-      messages: [{ role: "user", content: userPrompt }],
-    }),
-  });
-
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Anthropic error ${res.status}: ${err.slice(0, 200)}`);
-  }
-
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder();
-
-  const readable = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const reader = res.body?.getReader();
-      if (!reader) { controller.close(); return; }
-
-      let buffer = "";
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith("data:")) continue;
-            const data = trimmed.slice(5).trim();
-            try {
-              const parsed = JSON.parse(data);
-              if (parsed.type === "content_block_delta") {
-                const text = parsed.delta?.text ?? "";
-                if (text) controller.enqueue(encoder.encode(text));
-              } else if (parsed.type === "message_stop") {
-                controller.close();
-                return;
-              }
-            } catch { /* skip */ }
-          }
-        }
-      } finally {
-        reader.releaseLock();
-        controller.close();
-      }
-    },
-  });
-
-  return new Response(readable, {
-    headers: { "Content-Type": "text/plain; charset=utf-8" },
-  });
-}
-
 export async function POST(req: NextRequest) {
   // ─── Auth check ──────────────────────────────────────────────────────────
   try {
@@ -284,7 +199,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    let body: { apiKey?: string; baseUrl?: string; details?: BirthDetails; chart?: KundliChart; section?: InterpretationSection };
+    let body: { details?: BirthDetails; chart?: KundliChart; section?: InterpretationSection };
     try {
       body = await req.json();
     } catch {
@@ -294,8 +209,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { details, chart, section } = body;
-    const apiKey = process.env.ZIMA_API_KEY || "";
-    const baseUrl = process.env.ZIMA_BASE_URL || "https://www.zima.chat/api/v1";
+    const apiKey = getLlmApiKey();
 
     if (!apiKey || apiKey.length < 10) {
       return new Response(JSON.stringify({ error: "API key not configured." }), {
@@ -303,15 +217,10 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const provider = detectProvider(apiKey);
     const prompt = buildPrompt(section!, details!, chart!);
     const systemPrompt = buildSystemPrompt(details!, chart!);
 
-    if (provider === "anthropic") {
-      return streamViaAnthropic(apiKey, MODEL_IDS.anthropic, systemPrompt, prompt);
-    }
-
-    return streamViaOpenAICompat(apiKey, baseUrl?.trim() || ZIMA_BASE_URL, MODEL_IDS.zima, systemPrompt, prompt);
+    return streamViaOpenAICompat(apiKey, LLM_BASE_URL, resolveModel("deep"), systemPrompt, prompt);
 
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";

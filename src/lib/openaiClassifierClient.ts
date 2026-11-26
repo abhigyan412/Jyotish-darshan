@@ -1,23 +1,20 @@
 // ============================================================
-// zimaClassifierClient.ts
+// openaiClassifierClient.ts
 // Minimal adapter so queryClassifier.ts's Stage 2 AI fallback
-// (classifyWithAI) can run against Zima's OpenAI-compatible API
-// instead of a native Anthropic SDK client.
+// (classifyWithAI) can call OpenAI's /chat/completions API.
 //
 // queryClassifier.ts expects an object shaped like:
 //   { messages: { create({ model, max_tokens, messages }) => { content: [{type, text}] } } }
-// This wraps a Zima fetch call to match that exact shape, so
-// nothing in queryClassifier.ts needs to change.
+// This wraps a fetch call to match that shape, so the classifier
+// stays provider-agnostic.
 //
 // Cost note: this only runs when Stage 1 pattern matching fails
-// to find a confident match (~the ambiguous minority of messages).
-// Most real questions will still resolve via free regex matching.
+// to find a confident match (the ambiguous minority of messages).
 // ============================================================
 
-const ZIMA_BASE_URL = process.env.ZIMA_BASE_URL || "https://www.zima.chat/api/v1";
-const CLASSIFIER_MODEL = "claude-haiku-4.5"; // cheapest tier, fast, sufficient for a 1-label classification task
+import { LLM_BASE_URL, CLASSIFIER_MODEL } from "@/lib/llm";
 
-export function createZimaClassifierClient(apiKey: string) {
+export function createClassifierClient(apiKey: string) {
   return {
     messages: {
       async create(params: {
@@ -25,7 +22,7 @@ export function createZimaClassifierClient(apiKey: string) {
         max_tokens: number;
         messages: Array<{ role: string; content: string }>;
       }) {
-        const res = await fetch(`${ZIMA_BASE_URL}/chat/completions`, {
+        const res = await fetch(`${LLM_BASE_URL}/chat/completions`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -35,15 +32,17 @@ export function createZimaClassifierClient(apiKey: string) {
           // since this client is single-purpose (classification only).
           body: JSON.stringify({
             model: CLASSIFIER_MODEL,
-            max_tokens: params.max_tokens,
+            max_completion_tokens: params.max_tokens,
             stream: false,
+            // JSON mode: guarantees parseable output (no ```json fences)
+            response_format: { type: "json_object" },
             messages: params.messages,
           }),
         });
 
         if (!res.ok) {
           const errBody = await res.text().catch(() => "");
-          throw new Error(`Zima classifier call failed: ${res.status} ${errBody.slice(0, 200)}`);
+          throw new Error(`Classifier call failed: ${res.status} ${errBody.slice(0, 200)}`);
         }
 
         const json = await res.json();

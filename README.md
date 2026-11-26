@@ -1,6 +1,6 @@
 # 🪐 Jyotish Darshan — AI Vedic Kundli App
 
-A full-stack Vedic astrology birth chart app built with **Next.js 15 + TypeScript**, powered by **Claude AI** for personalized chart interpretations.
+A full-stack Vedic astrology birth chart app built with **Next.js 15 + TypeScript**, powered by **OpenAI** (GPT models) for personalized chart interpretations.
 
 ---
 
@@ -11,7 +11,7 @@ A full-stack Vedic astrology birth chart app built with **Next.js 15 + TypeScrip
 - **Planetary Details** — Sign, degree, nakshatra, pada, retrograde, combust, exaltation status
 - **Yoga Detection** — Gajakesari, Budhaditya, Panch Mahapurusha yogas and more
 - **Vimshottari Dasha** — Full 120-year dasha sequence with antardasha breakdown
-- **Claude AI Streaming** — Real-time streaming interpretations for:
+- **AI Streaming** — Real-time streaming interpretations for:
   - Full Chart Reading
   - Personality & Temperament
   - Career & Dharma
@@ -39,11 +39,13 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000)
 
-### 3. Get a Claude API Key
+### 3. Set your OpenAI API key
 
-1. Go to [console.anthropic.com](https://console.anthropic.com)
-2. Create an API key
-3. Paste it into the app's API key field — it's stored only in `sessionStorage`, never sent anywhere except directly to Anthropic's API
+1. Create a key at [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
+2. Copy `.env.example` to `.env.local` and set `OPENAI_API_KEY`
+3. Optionally override models with `OPENAI_MODEL_FAST` / `OPENAI_MODEL_STANDARD` / `OPENAI_MODEL_DEEP`
+
+The key is only read server-side; it is never sent to the browser.
 
 ---
 
@@ -54,7 +56,7 @@ src/
 ├── app/
 │   ├── api/
 │   │   └── interpret/
-│   │       └── route.ts        # Streaming Claude API endpoint
+│   │       └── route.ts        # Streaming LLM endpoint
 │   ├── globals.css             # Mystical theme + Tailwind
 │   ├── layout.tsx
 │   └── page.tsx                # Main app page
@@ -63,7 +65,7 @@ src/
 │   ├── KundliChart.tsx         # North Indian SVG chart
 │   ├── PlanetTable.tsx         # Planetary positions table
 │   ├── DashaTimeline.tsx       # Vimshottari dasha with progress
-│   ├── InterpretationPanel.tsx # Claude AI streaming panel
+│   ├── InterpretationPanel.tsx # AI streaming panel
 │   └── YogaCards.tsx           # Detected yoga cards
 ├── lib/
 │   └── astro.ts                # Vedic astronomy calculation engine
@@ -148,8 +150,8 @@ async function geocodeCity(city: string) {
 | Framework | Next.js 15 (App Router) |
 | Language | TypeScript 5.6 |
 | Styling | Tailwind CSS + Custom CSS |
-| AI | Claude claude-sonnet-4-20250514 (Streaming) |
-| SDK | @anthropic-ai/sdk |
+| AI | OpenAI Chat Completions (streaming), models set in `src/lib/llm.ts` |
+| SDK | none — plain `fetch` to an OpenAI-compatible endpoint |
 | Fonts | Cinzel Decorative + Crimson Pro |
 | Deployment | Vercel (recommended) |
 
@@ -162,7 +164,7 @@ npm i -g vercel
 vercel
 ```
 
-No environment variables required — users provide their own API key in the UI.
+Set `OPENAI_API_KEY` (plus the Supabase and Razorpay variables) in your hosting environment.
 
 ---
 
