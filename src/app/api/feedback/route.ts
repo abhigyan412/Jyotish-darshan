@@ -31,6 +31,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
 
   } catch (err) {
+    if ((err as Error).name === "ChartAccessError") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     console.error("[feedback] ERROR:", (err as Error).message);
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }

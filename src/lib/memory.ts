@@ -92,17 +92,47 @@ export interface MemoryUpdateInput {
 // SUPABASE OPERATIONS
 // ============================================================
 
+// This module uses the service-role client, which BYPASSES Row-Level Security.
+// Every read/write must therefore be scoped to the calling user in code —
+// a chartId alone (which arrives from the request body) is not proof of ownership.
+
+export class ChartAccessError extends Error {
+  constructor(chartId: string) {
+    super(`CHART_FORBIDDEN:${chartId}`)
+    this.name = "ChartAccessError"
+  }
+}
+
 /**
- * Load chart memory from Supabase.
+ * Returns true only if `chartId` belongs to `userId`.
+ */
+export async function userOwnsChart(chartId: string, userId: string): Promise<boolean> {
+  if (!chartId || !userId) return false
+  const { data, error } = await supabaseAdmin
+    .from("charts")
+    .select("id")
+    .eq("id", chartId)
+    .eq("user_id", userId)
+    .maybeSingle()
+  return !error && !!data
+}
+
+async function assertChartOwner(chartId: string, userId: string): Promise<void> {
+  if (!(await userOwnsChart(chartId, userId))) throw new ChartAccessError(chartId)
+}
+
+/**
+ * Load chart memory from Supabase, scoped to the owning user.
  * Returns null if no memory exists yet (first session).
  */
-export async function loadMemory(chartId: string): Promise<ChartMemory | null> {
+export async function loadMemory(chartId: string, userId: string): Promise<ChartMemory | null> {
   const supabase = supabaseAdmin
 
   const { data, error } = await supabase
     .from("chart_memory")
     .select("*")
     .eq("chart_id", chartId)
+    .eq("user_id", userId)
     .single()
 
   if (error || !data) return null
@@ -427,8 +457,12 @@ export async function updateMemory(input: MemoryUpdateInput): Promise<void> {
     qualityScore,
   } = input
 
+  // Ownership gate: the upsert below is keyed on chart_id, so without this
+  // a foreign chartId would overwrite another user's memory row.
+  await assertChartOwner(chartId, userId)
+
   // Load existing memory (or create if first session)
-  let memory = await loadMemory(chartId)
+  let memory = await loadMemory(chartId, userId)
   if (!memory) {
     memory = await initializeMemory(chartId, userId)
   }
@@ -513,7 +547,9 @@ export async function handleFeedback(
   signal: "accurate" | "off" | "more",
   observationText?: string
 ): Promise<void> {
-  let memory = await loadMemory(chartId)
+  await assertChartOwner(chartId, userId)
+
+  let memory = await loadMemory(chartId, userId)
   if (!memory) {
     memory = await initializeMemory(chartId, userId)
   }

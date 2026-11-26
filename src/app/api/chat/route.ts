@@ -169,6 +169,7 @@ export async function POST(req: NextRequest) {
     let userId: string | null = null;
     let conversationId: string | null = existingConvId ?? null;
     let supabaseClient: any = null;
+    let accessVerified = false;
 
     try {
       const { requireAuth, checkMessageLimit, incrementMessageCount, checkRateLimit } = await import("@/lib/auth");
@@ -179,6 +180,30 @@ export async function POST(req: NextRequest) {
 
       await checkRateLimit(supabaseClient, userId, auth.tier === "pro" ? 15 : 8);
       await checkMessageLimit(supabaseClient, userId, auth.tier);
+
+      // ─── Ownership checks ─────────────────────────────────────────────
+      // chartId / conversationId come from the request body. Later steps read
+      // and write with the service-role key (memory, assistant-message save),
+      // which bypasses RLS — so verify ownership here, before anything uses them.
+      if (chartId) {
+        const { userOwnsChart } = await import("@/lib/memory");
+        if (!(await userOwnsChart(chartId, userId!))) {
+          throw new Error("FORBIDDEN:chart");
+        }
+      }
+      if (conversationId) {
+        let convQuery = supabaseClient
+          .from("conversations")
+          .select("id")
+          .eq("id", conversationId)
+          .eq("user_id", userId);
+        if (chartId) convQuery = convQuery.eq("chart_id", chartId);
+        const { data: ownedConv } = await convQuery.maybeSingle();
+        if (!ownedConv) {
+          throw new Error("FORBIDDEN:conversation");
+        }
+      }
+      accessVerified = true;
 
       if (chartId) {
         if (!conversationId) {
@@ -210,6 +235,13 @@ export async function POST(req: NextRequest) {
 
     } catch (e: any) {
       console.log("[AUTH BLOCK] error:", e?.message, e?.status);
+
+      if (e?.message?.startsWith("FORBIDDEN")) {
+        return new Response(
+          JSON.stringify({ error: "You don't have access to this chart or conversation." }),
+          { status: 403, headers: { "Content-Type": "application/json" } }
+        );
+      }
       if (e?.message?.startsWith("RATE_LIMITED")) {
         const msg = e.message.split(":")[1];
         return new Response(
@@ -230,6 +262,15 @@ export async function POST(req: NextRequest) {
           { status: 401, headers: { "Content-Type": "application/json" } }
         );
       }
+    }
+
+    // Fail closed: if the auth/ownership block bailed out early for any other
+    // reason, never use the unverified ids — degrade to an anonymous,
+    // non-persisted chat instead of touching DB rows we haven't checked.
+    if (!accessVerified) {
+      userId = null;
+      conversationId = null;
+      supabaseClient = null;
     }
 
     // ─── Build system prompt ──────────────────────────────────────────────
@@ -298,7 +339,7 @@ export async function POST(req: NextRequest) {
 
         if (memoryOk && chartId && userId) {
           try {
-            chartMemory = await loadMemory(chartId);
+            chartMemory = await loadMemory(chartId, userId);
             console.log("[diag] memory load OK:", !!chartMemory);
           } catch (e) {
             console.error("[diag] memory load FAILED:", (e as Error).message);
